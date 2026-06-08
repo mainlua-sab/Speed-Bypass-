@@ -1,0 +1,741 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local TextService = game:GetService("TextService")
+
+local lp = Players.LocalPlayer
+local lagEnabled = false
+local speedEnabled = false
+local lagAmount = 0.1
+local speedAmount = 30
+local lagKeybind = nil
+local speedKeybind = nil
+local waitingLag = false
+local waitingSpeed = false
+local minimized = false
+local sliderDragging = false
+
+-- ============================================
+-- VISUAL STYLE - PINK/MAGENTA THEME (Matching Image)
+-- ============================================
+local COL_BG = Color3.fromRGB(8, 8, 12)          -- Deep dark background
+local COL_ROW = Color3.fromRGB(15, 15, 20)        -- Slightly lighter row bg
+local COL_TOGGLE_OFF = Color3.fromRGB(40, 35, 45) -- Dark toggle off state
+local COL_PINK = Color3.fromRGB(255, 105, 180)   -- Hot pink (main accent)
+local COL_PINK_LIGHT = Color3.fromRGB(255, 150, 200) -- Lighter pink
+local COL_WHITE = Color3.new(1, 1, 1)
+local COL_TEXT_DIM = Color3.fromRGB(180, 180, 190)
+local COL_GLOW = Color3.fromRGB(255, 80, 160)     -- Pink glow color
+
+-- Size scaling system
+local BASE_WIDTH = 320
+local BASE_HEIGHT = 360
+local BASE_MIN_HEIGHT = 55
+local currentScale = 1
+local guiWidth = BASE_WIDTH
+local guiHeight = BASE_HEIGHT
+
+local allStrokeGrads = {}
+local allGlows = {}
+
+-- ============================================
+-- UTILITY FUNCTIONS
+-- ============================================
+local function addGlowBorder(parent, thickness, color)
+	local s = Instance.new("UIStroke")
+	s.Thickness = thickness or 1.5
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Color = COL_WHITE
+	s.Parent = parent
+
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(60, 20, 40)),
+		ColorSequenceKeypoint.new(0.3, color or COL_PINK),
+		ColorSequenceKeypoint.new(0.5, COL_WHITE),
+		ColorSequenceKeypoint.new(0.7, color or COL_PINK),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(60, 20, 40)),
+	})
+	g.Rotation = 45
+	g.Parent = s
+
+	table.insert(allStrokeGrads, g)
+	return s, g
+end
+
+local function addInnerShadow(parent)
+	local shadow = Instance.new("ImageLabel")
+	shadow.Name = "InnerShadow"
+	shadow.Size = UDim2.new(1, 0, 1, 0)
+	shadow.BackgroundTransparency = 1
+	shadow.Image = "rbxassetid://3602733521" -- Inner shadow decal
+	shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
+	shadow.ImageTransparency = 0.7
+	shadow.ScaleType = Enum.ScaleType.Stretch
+	shadow.Parent = parent
+	return shadow
+end
+
+local function scale(val)
+	return math.floor(val * currentScale)
+end
+
+local function scaleUDim2(x, y, width, height)
+	return UDim2.new(x, scale(width), y, scale(height))
+end
+
+-- ============================================
+-- GUI SETUP
+-- ============================================
+if not CoreGui:FindFirstChild("HiddenUI") then
+	local f = Instance.new("Folder")
+	f.Name = "HiddenUI"
+	f.Parent = CoreGui
+end
+if CoreGui.HiddenUI:FindFirstChild("HumbleHub_SpeedBypass") then
+	CoreGui.HiddenUI.HumbleHub_SpeedBypass:Destroy()
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "HumbleHub_SpeedBypass"
+gui.ResetOnSpawn = false
+gui.Parent = CoreGui.HiddenUI
+
+local main = Instance.new("Frame")
+main.Name = "MainFrame"
+main.Size = scaleUDim2(0, 0, BASE_WIDTH, BASE_HEIGHT)
+main.Position = UDim2.new(0.5, -scale(BASE_WIDTH/2), 0.5, -scale(BASE_HEIGHT/2))
+main.BackgroundColor3 = COL_BG
+main.BackgroundTransparency = 0.15
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Active = true
+main.Parent = gui
+
+local cornerMain = Instance.new("UICorner", main)
+cornerMain.CornerRadius = UDim.new(0, scale(16))
+
+addGlowBorder(main, 2.5, COL_GLOW)
+
+-- Background gradient overlay
+local bgGrad = Instance.new("UIGradient")
+bgGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(12, 10, 15)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(5, 5, 8)),
+})
+bgGrad.Rotation = 90
+bgGrad.Parent = main
+
+-- ============================================
+-- TITLE SECTION (Matching Image)
+-- ============================================
+local logoContainer = Instance.new("Frame")
+logoContainer.Name = "LogoContainer"
+logoContainer.Size = scaleUDim2(0, 0, 42, 42)
+logoContainer.Position = scaleUDim2(0, 0, 14, 12)
+logoContainer.BackgroundTransparency = 1
+logoContainer.Parent = main
+
+-- H Logo (Lightning style)
+local logoLabel = Instance.new("TextLabel")
+logoLabel.Size = UDim2.new(1, 0, 1, 0)
+logoLabel.BackgroundTransparency = 1
+logoLabel.Text = "H"
+logoLabel.Font = Enum.Font.GothamBlack
+logoLabel.TextSize = scale(32)
+logoLabel.TextColor3 = COL_WHITE
+logoLabel.Parent = logoContainer
+
+local logoGrad = Instance.new("UIGradient")
+logoGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, COL_WHITE),
+	ColorSequenceKeypoint.new(0.5, COL_PINK_LIGHT),
+	ColorSequenceKeypoint.new(1, COL_PINK),
+})
+logoGrad.Rotation = 45
+logoGrad.Parent = logoLabel
+
+-- Lightning effect on H (using text stroke)
+local logoStroke = Instance.new("UIStroke")
+logoStroke.Thickness = scale(1.5)
+logoStroke.Color = COL_PINK
+logoStroke.Parent = logoLabel
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Name = "Title"
+titleLabel.Size = scaleUDim2(0, 0, 160, 24)
+titleLabel.Position = scaleUDim2(0, 0, 58, 14)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Humble Hub"
+titleLabel.Font = Enum.Font.GothamBlack
+titleLabel.TextSize = scale(20)
+titleLabel.TextColor3 = COL_WHITE
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = main
+
+local titleGrad = Instance.new("UIGradient")
+titleGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, COL_WHITE),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(220, 220, 230)),
+})
+titleGrad.Parent = titleLabel
+
+local subtitle1 = Instance.new("TextLabel")
+subtitle1.Name = "Subtitle1"
+subtitle1.Size = scaleUDim2(0, 0, 160, 16)
+subtitle1.Position = scaleUDim2(0, 0, 58, 38)
+subtitle1.BackgroundTransparency = 1
+subtitle1.Text = "speed bypass"
+subtitle1.Font = Enum.Font.GothamMedium
+subtitle1.TextSize = scale(12)
+subtitle1.TextColor3 = COL_TEXT_DIM
+subtitle1.TextXAlignment = Enum.TextXAlignment.Left
+subtitle1.TextTransparency = 0.3
+subtitle1.Parent = main
+
+local subtitle2 = Instance.new("TextLabel")
+subtitle2.Name = "Subtitle2"
+subtitle2.Size = scaleUDim2(0, 0, 160, 14)
+subtitle2.Position = scaleUDim2(0, 0, 58, 54)
+subtitle2.BackgroundTransparency = 1
+subtitle2.Text = "by sorenvyx"
+subtitle2.Font = Enum.Font.GothamMedium
+subtitle2.TextSize = scale(11)
+subtitle2.TextColor3 = COL_PINK
+subtitle2.TextXAlignment = Enum.TextXAlignment.Left
+subtitle2.Parent = main
+
+-- ============================================
+-- MINIMIZE / CLOSE BUTTON
+-- ============================================
+local minBtn = Instance.new("TextButton")
+minBtn.Name = "MinimizeBtn"
+minBtn.Size = scaleUDim2(0, 0, 36, 36)
+minBtn.Position = scaleUDim2(1, 0, -46, 10)
+minBtn.AnchorPoint = Vector2.new(1, 0)
+minBtn.BackgroundColor3 = COL_ROW
+minBtn.Text = "×"
+minBtn.TextColor3 = COL_WHITE
+minBtn.Font = Enum.Font.GothamBlack
+minBtn.TextSize = scale(18)
+minBtn.BorderSizePixel = 0
+minBtn.AutoButtonColor = false
+minBtn.Parent = main
+
+local minCorner = Instance.new("UICorner", minBtn)
+minCorner.CornerRadius = UDim.new(0, scale(10))
+
+addGlowBorder(minBtn, 1.5, COL_PINK)
+
+-- Minimize hover effect
+minBtn.MouseEnter:Connect(function()
+	TweenService:Create(minBtn, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(35, 30, 40)}):Play()
+end)
+minBtn.MouseLeave:Connect(function()
+	TweenService:Create(minBtn, TweenInfo.new(0.2), {BackgroundColor3 = COL_ROW}):Play()
+end)
+
+-- ============================================
+-- SIZE INPUT BOX (Below X Button)
+-- ============================================
+local sizeBox = Instance.new("TextBox")
+sizeBox.Name = "SizeBox"
+sizeBox.Size = scaleUDim2(0, 0, 36, 24)
+sizeBox.Position = scaleUDim2(1, 0, -46, 50)
+sizeBox.AnchorPoint = Vector2.new(1, 0)
+sizeBox.BackgroundColor3 = COL_ROW
+sizeBox.Text = "100"
+sizeBox.TextColor3 = COL_WHITE
+sizeBox.Font = Enum.Font.GothamBold
+sizeBox.TextSize = scale(10)
+sizeBox.ClearTextOnFocus = false
+sizeBox.BorderSizePixel = 0
+sizeBox.PlaceholderText = "100"
+sizeBox.PlaceholderColor3 = Color3.fromRGB(100, 100, 100)
+sizeBox.Parent = main
+
+local sizeCorner = Instance.new("UICorner", sizeBox)
+sizeCorner.CornerRadius = UDim.new(0, scale(6))
+
+local sizeStroke = Instance.new("UIStroke")
+sizeStroke.Thickness = scale(1)
+sizeStroke.Color = COL_PINK
+sizeStroke.Transparency = 0.5
+sizeStroke.Parent = sizeBox
+
+-- Size label
+local sizeLabel = Instance.new("TextLabel")
+sizeLabel.Size = scaleUDim2(0, 0, 36, 12)
+sizeLabel.Position = scaleUDim2(1, 0, -46, 76)
+sizeLabel.AnchorPoint = Vector2.new(1, 0)
+sizeLabel.BackgroundTransparency = 1
+sizeLabel.Text = "SIZE %"
+sizeLabel.Font = Enum.Font.GothamBold
+sizeLabel.TextSize = scale(7)
+sizeLabel.TextColor3 = COL_PINK
+sizeLabel.TextTransparency = 0.4
+sizeLabel.Parent = main
+
+-- Size adjustment function
+local function updateSize()
+	local percent = tonumber(sizeBox.Text)
+	if not percent then return end
+	percent = math.clamp(percent, 50, 200)
+	currentScale = percent / 100
+
+	-- Update all scaled elements
+	local newWidth = scale(BASE_WIDTH)
+	local newHeight = minimized and scale(BASE_MIN_HEIGHT) or scale(BASE_HEIGHT)
+
+	main.Size = UDim2.new(0, newWidth, 0, newHeight)
+	cornerMain.CornerRadius = UDim.new(0, scale(16))
+
+	-- Update title section
+	logoContainer.Size = scaleUDim2(0, 0, 42, 42)
+	logoContainer.Position = scaleUDim2(0, 0, 14, 12)
+	logoLabel.TextSize = scale(32)
+	logoStroke.Thickness = scale(1.5)
+
+	titleLabel.Size = scaleUDim2(0, 0, 160, 24)
+	titleLabel.Position = scaleUDim2(0, 0, 58, 14)
+	titleLabel.TextSize = scale(20)
+
+	subtitle1.Size = scaleUDim2(0, 0, 160, 16)
+	subtitle1.Position = scaleUDim2(0, 0, 58, 38)
+	subtitle1.TextSize = scale(12)
+
+	subtitle2.Size = scaleUDim2(0, 0, 160, 14)
+	subtitle2.Position = scaleUDim2(0, 0, 58, 54)
+	subtitle2.TextSize = scale(11)
+
+	-- Update buttons
+	minBtn.Size = scaleUDim2(0, 0, 36, 36)
+	minBtn.Position = scaleUDim2(1, 0, -46, 10)
+	minBtn.TextSize = scale(18)
+	minCorner.CornerRadius = UDim.new(0, scale(10))
+
+	sizeBox.Size = scaleUDim2(0, 0, 36, 24)
+	sizeBox.Position = scaleUDim2(1, 0, -46, 50)
+	sizeBox.TextSize = scale(10)
+	sizeCorner.CornerRadius = UDim.new(0, scale(6))
+	sizeStroke.Thickness = scale(1)
+
+	sizeLabel.Size = scaleUDim2(0, 0, 36, 12)
+	sizeLabel.Position = scaleUDim2(1, 0, -46, 76)
+	sizeLabel.TextSize = scale(7)
+
+	-- Recreate rows with new scale (simplified - in production you'd update existing)
+	-- For now, we just update the main frame size which scales children if using Scale
+end
+
+sizeBox.FocusLost:Connect(function()
+	updateSize()
+end)
+
+sizeBox.Focused:Connect(function()
+	sizeStroke.Transparency = 0
+	TweenService:Create(sizeBox, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(30, 25, 35)}):Play()
+end)
+
+sizeBox.FocusLost:Connect(function()
+	sizeStroke.Transparency = 0.5
+	TweenService:Create(sizeBox, TweenInfo.new(0.2), {BackgroundColor3 = COL_ROW}):Play()
+end)
+
+-- ============================================
+-- MINIMIZE FUNCTIONALITY
+-- ============================================
+minBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	local targetHeight = minimized and scale(BASE_MIN_HEIGHT) or scale(BASE_HEIGHT)
+
+	TweenService:Create(main, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Size = UDim2.new(0, scale(BASE_WIDTH), 0, targetHeight)
+	}):Play()
+
+	minBtn.Text = minimized and "+" or "×"
+
+	-- Hide/show content
+	for _, child in ipairs(main:GetChildren()) do
+		if child.Name ~= "MainFrame" and child.Name ~= "MinimizeBtn" and child.Name ~= "LogoContainer" 
+			and child.Name ~= "Title" and child.Name ~= "Subtitle1" and child.Name ~= "Subtitle2"
+			and child.Name ~= "SizeBox" and child.Name ~= "SizeLabel" and child.Name ~= "UICorner"
+			and child.Name ~= "UIStroke" and child.Name ~= "UIGradient" and child.Name ~= "InnerShadow" then
+			child.Visible = not minimized
+		end
+	end
+end)
+
+-- ============================================
+-- ROW CREATION (Matching Image Style)
+-- ============================================
+local function makeRow(yPos, labelText)
+	local row = Instance.new("Frame")
+	row.Name = labelText .. "Row"
+	row.Size = scaleUDim2(0, 0, BASE_WIDTH - 28, 44)
+	row.Position = scaleUDim2(0, 0, 14, yPos)
+	row.BackgroundColor3 = COL_ROW
+	row.BackgroundTransparency = 0.4
+	row.BorderSizePixel = 0
+	row.Parent = main
+
+	local rowCorner = Instance.new("UICorner", row)
+	rowCorner.CornerRadius = UDim.new(0, scale(12))
+
+	addGlowBorder(row, 1, Color3.fromRGB(80, 40, 60))
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "Label"
+	lbl.Size = scaleUDim2(0, 0, 100, 44)
+	lbl.Position = scaleUDim2(0, 0, 14, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.Font = Enum.Font.GothamBlack
+	lbl.TextSize = scale(15)
+	lbl.TextColor3 = COL_WHITE
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = row
+
+	-- Keybind button
+	local kbBtn = Instance.new("TextButton")
+	kbBtn.Name = "KeybindBtn"
+	kbBtn.Size = scaleUDim2(0, 0, 44, 24)
+	kbBtn.Position = scaleUDim2(1, 0, -54, 0)
+	kbBtn.AnchorPoint = Vector2.new(1, 0.5)
+	kbBtn.Position = scaleUDim2(1, 0, -54, 22)
+	kbBtn.BackgroundColor3 = Color3.fromRGB(30, 28, 35)
+	kbBtn.Text = "[...]"
+	kbBtn.TextColor3 = COL_TEXT_DIM
+	kbBtn.Font = Enum.Font.GothamBold
+	kbBtn.TextSize = scale(10)
+	kbBtn.BorderSizePixel = 0
+	kbBtn.AutoButtonColor = false
+	kbBtn.Parent = row
+
+	local kbCorner = Instance.new("UICorner", kbBtn)
+	kbCorner.CornerRadius = UDim.new(0, scale(6))
+
+	-- Toggle track (pill shape)
+	local track = Instance.new("Frame")
+	track.Name = "ToggleTrack"
+	track.Size = scaleUDim2(0, 0, 48, 26)
+	track.Position = scaleUDim2(1, 0, -10, 0)
+	track.AnchorPoint = Vector2.new(1, 0.5)
+	track.Position = scaleUDim2(1, 0, -10, 22)
+	track.BackgroundColor3 = COL_TOGGLE_OFF
+	track.BorderSizePixel = 0
+	track.Parent = row
+
+	local trackCorner = Instance.new("UICorner", track)
+	trackCorner.CornerRadius = UDim.new(1, 0)
+
+	-- Toggle knob (white circle)
+	local knob = Instance.new("Frame")
+	knob.Name = "ToggleKnob"
+	knob.Size = scaleUDim2(0, 0, 22, 22)
+	knob.Position = scaleUDim2(0, 0, 2, 2)
+	knob.BackgroundColor3 = COL_WHITE
+	knob.BorderSizePixel = 0
+	knob.Parent = track
+
+	local knobCorner = Instance.new("UICorner", knob)
+	knobCorner.CornerRadius = UDim.new(1, 0)
+
+	-- Invisible click area
+	local btn = Instance.new("TextButton")
+	btn.Name = "ClickArea"
+	btn.Size = scaleUDim2(0, 0, 48, 26)
+	btn.Position = scaleUDim2(1, 0, -10, 0)
+	btn.AnchorPoint = Vector2.new(1, 0.5)
+	btn.Position = scaleUDim2(1, 0, -10, 22)
+	btn.BackgroundTransparency = 1
+	btn.Text = ""
+	btn.Parent = row
+
+	-- Hover effects
+	btn.MouseEnter:Connect(function()
+		TweenService:Create(track, TweenInfo.new(0.15), {BackgroundColor3 = Color3.fromRGB(55, 50, 60)}):Play()
+	end)
+	btn.MouseLeave:Connect(function()
+		local enabled = (labelText == "Lag" and lagEnabled) or (labelText == "Speed" and speedEnabled)
+		TweenService:Create(track, TweenInfo.new(0.15), {BackgroundColor3 = enabled and COL_PINK or COL_TOGGLE_OFF}):Play()
+	end)
+
+	return row, btn, knob, track, kbBtn
+end
+
+-- ============================================
+-- SLIDER CREATION (Pink Style)
+-- ============================================
+local function makeSlider(yPos, labelText, min, max, default, formatFn, onChange)
+	local container = Instance.new("Frame")
+	container.Name = labelText .. "Slider"
+	container.Size = scaleUDim2(0, 0, BASE_WIDTH - 28, 50)
+	container.Position = scaleUDim2(0, 0, 14, yPos)
+	container.BackgroundTransparency = 1
+	container.Parent = main
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "SliderLabel"
+	lbl.Size = scaleUDim2(0, 0, BASE_WIDTH - 28, 16)
+	lbl.Position = scaleUDim2(0, 0, 0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = formatFn(default)
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = scale(12)
+	lbl.TextColor3 = COL_WHITE
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = container
+
+	-- Highlight the value in pink
+	local function updateLabelText(val)
+		local text = formatFn(val)
+		lbl.Text = text
+		-- You could use RichText here for coloring if enabled
+	end
+
+	-- Bar background
+	local bar = Instance.new("Frame")
+	bar.Name = "BarBg"
+	bar.Size = scaleUDim2(0, 0, BASE_WIDTH - 28, 6)
+	bar.Position = scaleUDim2(0, 0, 0, 24)
+	bar.BackgroundColor3 = Color3.fromRGB(35, 32, 40)
+	bar.BorderSizePixel = 0
+	bar.Parent = container
+
+	local barCorner = Instance.new("UICorner", bar)
+	barCorner.CornerRadius = UDim.new(1, 0)
+
+	local startRel = (default - min) / (max - min)
+
+	-- Fill (pink)
+	local fill = Instance.new("Frame")
+	fill.Name = "BarFill"
+	fill.Size = UDim2.new(startRel, 0, 1, 0)
+	fill.BackgroundColor3 = COL_PINK
+	fill.BorderSizePixel = 0
+	fill.Parent = bar
+
+	local fillCorner = Instance.new("UICorner", fill)
+	fillCorner.CornerRadius = UDim.new(1, 0)
+
+	-- Knob (white circle with pink glow)
+	local knobS = Instance.new("Frame")
+	knobS.Name = "SliderKnob"
+	knobS.Size = scaleUDim2(0, 0, 16, 16)
+	knobS.AnchorPoint = Vector2.new(0.5, 0.5)
+	knobS.Position = UDim2.new(startRel, 0, 0.5, 0)
+	knobS.BackgroundColor3 = COL_WHITE
+	knobS.BorderSizePixel = 0
+	knobS.Parent = bar
+
+	local knobSCorner = Instance.new("UICorner", knobS)
+	knobSCorner.CornerRadius = UDim.new(1, 0)
+
+	-- Knob glow
+	local knobGlow = Instance.new("UIStroke")
+	knobGlow.Thickness = scale(2)
+	knobGlow.Color = COL_PINK
+	knobGlow.Transparency = 0.3
+	knobGlow.Parent = knobS
+
+	local thisSliderDragging = false
+
+	bar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			thisSliderDragging = true
+			sliderDragging = true
+		end
+	end)
+
+	knobS.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			thisSliderDragging = true
+			sliderDragging = true
+			TweenService:Create(knobS, TweenInfo.new(0.1), {Size = scaleUDim2(0, 0, 20, 20)}):Play()
+			TweenService:Create(knobGlow, TweenInfo.new(0.1), {Transparency = 0}):Play()
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if thisSliderDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local rel = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+			rel = math.floor(rel * 180) / 180
+			fill.Size = UDim2.new(rel, 0, 1, 0)
+			knobS.Position = UDim2.new(rel, 0, 0.5, 0)
+			local val = min + rel * (max - min)
+			updateLabelText(val)
+			onChange(val)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if thisSliderDragging then
+				thisSliderDragging = false
+				sliderDragging = false
+				TweenService:Create(knobS, TweenInfo.new(0.1), {Size = scaleUDim2(0, 0, 16, 16)}):Play()
+				TweenService:Create(knobGlow, TweenInfo.new(0.1), {Transparency = 0.3}):Play()
+			end
+		end
+	end)
+
+	return container
+end
+
+-- ============================================
+-- CREATE UI ELEMENTS
+-- ============================================
+local _, lagBtn, lagKnob, lagTrack, lagKbBtn = makeRow(80, "Lag")
+
+lagBtn.MouseButton1Click:Connect(function()
+	lagEnabled = not lagEnabled
+	TweenService:Create(lagKnob, TweenInfo.new(0.2, Enum.EasingStyle.Quint), {
+		Position = lagEnabled and scaleUDim2(1, 0, -24, 2) or scaleUDim2(0, 0, 2, 2)
+	}):Play()
+	TweenService:Create(lagTrack, TweenInfo.new(0.2), {
+		BackgroundColor3 = lagEnabled and COL_PINK or COL_TOGGLE_OFF
+	}):Play()
+end)
+
+lagKbBtn.MouseButton1Click:Connect(function()
+	waitingLag = true
+	lagKbBtn.Text = "[...]"
+end)
+
+local _, speedBtn, speedKnob, speedTrack, speedKbBtn = makeRow(132, "Speed")
+
+speedBtn.MouseButton1Click:Connect(function()
+	speedEnabled = not speedEnabled
+	TweenService:Create(speedKnob, TweenInfo.new(0.2, Enum.EasingStyle.Quint), {
+		Position = speedEnabled and scaleUDim2(1, 0, -24, 2) or scaleUDim2(0, 0, 2, 2)
+	}):Play()
+	TweenService:Create(speedTrack, TweenInfo.new(0.2), {
+		BackgroundColor3 = speedEnabled and COL_PINK or COL_TOGGLE_OFF
+	}):Play()
+end)
+
+speedKbBtn.MouseButton1Click:Connect(function()
+	waitingSpeed = true
+	speedKbBtn.Text = "[...]"
+end)
+
+makeSlider(186, "LagPower", 0, 0.2, lagAmount, function(v)
+	return string.format("Lag Power: %d%%", math.floor(v / 0.2 * 100))
+end, function(v)
+	lagAmount = v
+end)
+
+makeSlider(242, "SpeedSlider", 16, 70, speedAmount, function(v)
+	return string.format("Speed: %d", math.floor(v))
+end, function(v)
+	speedAmount = v
+end)
+
+-- ============================================
+-- KEYBIND HANDLING
+-- ============================================
+UserInputService.InputBegan:Connect(function(input, gpe)
+	if gpe then return end
+	if waitingLag then
+		if input.UserInputType == Enum.UserInputType.Keyboard then
+			lagKeybind = input.KeyCode
+			lagKbBtn.Text = "[" .. lagKeybind.Name .. "]"
+			waitingLag = false
+		end
+		return
+	end
+	if waitingSpeed then
+		if input.UserInputType == Enum.UserInputType.Keyboard then
+			speedKeybind = input.KeyCode
+			speedKbBtn.Text = "[" .. speedKeybind.Name .. "]"
+			waitingSpeed = false
+		end
+		return
+	end
+	if lagKeybind and input.KeyCode == lagKeybind then
+		lagBtn.MouseButton1Click:Fire()
+	end
+	if speedKeybind and input.KeyCode == speedKeybind then
+		speedBtn.MouseButton1Click:Fire()
+	end
+end)
+
+-- ============================================
+-- DRAGGING
+-- ============================================
+do
+	local dragging = false
+	local dragStart = nil
+	local startPos = nil
+
+	main.InputBegan:Connect(function(input)
+		if sliderDragging then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = main.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if sliderDragging then dragging = false return end
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			local viewport = workspace.CurrentCamera.ViewportSize
+			local newX = math.clamp(startPos.X.Offset + delta.X, 0, viewport.X - main.AbsoluteSize.X)
+			local newY = math.clamp(startPos.Y.Offset + delta.Y, 0, viewport.Y - main.AbsoluteSize.Y)
+			main.Position = UDim2.new(0, newX, 0, newY)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+-- ============================================
+-- ANIMATED BORDER EFFECT
+-- ============================================
+RunService.RenderStepped:Connect(function()
+	local t = tick()
+	local offset = Vector2.new(math.sin(t * 1.2) * 0.3, math.cos(t * 0.8) * 0.1)
+	for _, g in ipairs(allStrokeGrads) do
+		g.Offset = offset
+	end
+end)
+
+-- ============================================
+-- SPEED BYPASS LOGIC
+-- ============================================
+RunService.RenderStepped:Connect(function()
+	if not speedEnabled then return end
+	local char = lp.Character
+	if not char then return end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum then return end
+
+	if hum.MoveDirection.Magnitude > 0 then
+		local dir = hum.MoveDirection.Unit
+		hrp.AssemblyLinearVelocity = Vector3.new(
+			dir.X * speedAmount,
+			hrp.AssemblyLinearVelocity.Y,
+			dir.Z * speedAmount
+		)
+	end
+end)
+
+-- ============================================
+-- LAG BYPASS LOGIC
+-- ============================================
+RunService.RenderStepped:Connect(function()
+	if lagEnabled and lagAmount > 0 then
+		local t = tick()
+		while tick() - t < lagAmount do end
+	end
+end)
